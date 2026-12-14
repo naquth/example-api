@@ -179,7 +179,7 @@ impl Runtime {
         { let (rt, hub, id) = (self.clone(), hub.clone(), id.clone());
           tokio::spawn(async move {
             let name = cname(&id);
-            let started = Instant::now();
+            let started = Instant::now(); let t0 = rt.docker.inspect_container(&name, None::<InspectContainerOptions>).await.ok().and_then(|i| i.state).and_then(|s| s.started_at).and_then(|t| chrono::DateTime::parse_from_rfc3339(&t).ok());
             let mut prev: Option<(u64, u64)> = None;
             let mut s = Box::pin(rt.docker.stats(&name, Some(StatsOptions { stream: true, one_shot: false })));
             while let Some(Ok(st)) = s.next().await {
@@ -190,7 +190,7 @@ impl Runtime {
                 let (rx, tx) = st.networks.map(|n| n.values().fold((0u64, 0u64), |a, v| (a.0 + v.rx_bytes, a.1 + v.tx_bytes))).unwrap_or((0, 0));
                 let (drx, dtx) = prev.map(|(a, b)| (rx.saturating_sub(a), tx.saturating_sub(b))).unwrap_or((0, 0));
                 prev = Some((rx, tx));
-                hub.emit(&id, Event::Stats { cpu, mem, rx: drx as f32, tx: dtx as f32, up: started.elapsed().as_secs() });
+                hub.emit(&id, Event::Stats { cpu, mem, rx: drx as f32, tx: dtx as f32, up: t0.map(|t| chrono::Utc::now().signed_duration_since(t).num_seconds().max(0) as u64).unwrap_or_else(|| started.elapsed().as_secs()) });
             }
         }); }
         // Stdin: dipakai untuk mengirim command dari konsol.

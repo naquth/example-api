@@ -1,59 +1,129 @@
-# Example API (Rust, Axum)
-cp .env.example .env && export $(cat .env | grep -v '^#' | xargs)
-cargo run            # http://127.0.0.1:8080
-cargo build --release
+<div align="center">
 
-Endpoint (semua kecuali login/health butuh cookie sesi):
-POST /api/auth/login {email,password} | POST /api/auth/logout | GET /api/me
-GET /api/servers | GET /api/servers/:id | POST /api/servers/:id/power {action: start|stop|restart}
-WS  /api/servers/:id/ws  -> {type:"log"|"stats"|"status"}; kirim {"data":"perintah"} untuk command
+# Example API
 
-Mode simulasi (default): data palsu di src/hub.rs.
-Mode Docker: cp servers.example.json servers.json, lalu RUNTIME=docker cargo run.
-Tiap server = satu container `example-<id>` dengan batas memori/CPU, port, dan folder data ./data/<id>.
-Akses socket Docker setara root di host: jalankan API sebagai user khusus dan jangan buka port 8080 ke publik.
-Disk belum dihitung (selalu 0). Command konsol dikirim ke stdin container (hanya jika proses membacanya).
-Sesi disimpan di memori: hilang saat restart. TODO sebelum produksi: batas percobaan login, database, kedaluwarsa sesi.
+**Backend panel server yang ringan. Kelola container Docker dari browser, bahkan dari HP.**
 
-Files: GET /api/servers/:id/files?path= | GET/PUT /files/content?path= (PUT = simpan/upload, body mentah, maks 64 MiB)
-       POST /files/mkdir {path} | POST /files/delete {paths:[...]}
-Folder server = DATA_DIR/<id>. Path divalidasi (tanpa .., symlink keluar folder ditolak).
-Catatan: file buatan container bisa dimiliki root; jika penulisan gagal, atur `user` container atau izin folder.
-Batas: pemeriksaan symlink belum kebal dari race condition; untuk isolasi penuh gunakan chroot/openat2.
+![Rust](https://img.shields.io/badge/Rust-Axum-000000?logo=rust)
+![Docker](https://img.shields.io/badge/Docker-runtime-2496ED?logo=docker&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-storage-003B57?logo=sqlite&logoColor=white)
+![Platform](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-supported-E95420?logo=ubuntu&logoColor=white)
 
-Backups: GET/POST /api/servers/:id/backups {name} | DELETE /backups/:bid | POST /backups/:bid/lock {locked}
-         POST /backups/:bid/restore (server harus mati) | GET /backups/:bid/download
-Arsip .tar.gz di BACKUP_DIR/<id>/ (maks 5 per server). Backup server yang sedang jalan bisa berisi file setengah tertulis.
+[Mulai cepat](#-mulai-cepat) · [Konfigurasi](#%EF%B8%8F-konfigurasi) · [API](docs/API.md) · [Keamanan](#-keamanan)
 
-Database SQLite (DB_PATH): activity, settings, users, schedules.
-GET /api/servers/:id/activity | GET/PUT /settings {name,description} | GET/POST /users, PUT/DELETE /users/:uid | GET/POST /schedules, PUT/DELETE /schedules/:sid
-Jadwal: cron 5 bagian dalam UTC, tugas Command/Power/Backup, diperiksa tiap menit. Aktivitas dicatat otomatis (src/manage.rs: audit).
-Users: daftar dan izin sudah tersimpan, tetapi belum ada login terpisah per user, jadi izin belum ditegakkan.
+</div>
 
-Startup: GET/PUT /api/servers/:id/startup {command, variables:[{name,value}]}. Gunakan {{NAMA}} di command; dijalankan lewat `sh -c`.
-Network: GET/POST /api/servers/:id/network {host_port, container_port?} | POST /network/:pid/primary | DELETE /network/:pid
-Perubahan startup dan port berlaku saat server dinyalakan berikutnya (container dibuat ulang; data di folder mount aman). Hanya efektif di mode Docker.
+---
 
-Databases: GET/POST /api/servers/:id/databases | POST /databases/:did/password (reset) | DELETE /databases/:did
-Butuh PostgreSQL dan DB_ADMIN_URL. Satu database + satu role per entri (maks 2 per server). Password tidak disimpan; tampil sekali.
-Koneksi admin memakai NoTls: pakai server PostgreSQL di localhost atau jaringan privat.
+Example API adalah backend untuk [Example Panel](https://github.com/USERNAME/example-panel).
 
-Software: GET/PUT /api/servers/:id/software {image}. Pilihan diambil dari `versions` di servers.json; hanya image di daftar itu yang diterima.
-Berlaku saat server dinyalakan berikutnya. Backup dulu sebelum ganti versi: data bisa tidak kompatibel.
-
-## Pasang dengan satu perintah
-
-```bash
-chmod +x install.sh
-./install.sh --email emailmu@gmail.com --panel-url https://panel.domainmu.com --host domainmu.com
+```
+Browser ──▶ Example Panel (:5173) ──/api──▶ Example API (:8080) ──▶ Docker
 ```
 
-Panduan lengkap (update, status, uninstall, pasang ulang): lihat `INSTALL.md`.
+## ✨ Fitur
 
-## Buat server dari panel
+| | |
+|---|---|
+| **Server** | Start, stop, restart, buat server Node.js, Python, Rust, atau Go |
+| **Konsol** | Log, statistik, dan perintah lewat WebSocket |
+| **File** | Jelajah, edit, upload (maks 64 MiB), hapus |
+| **Backup** | Arsip `.tar.gz`, kunci, pulihkan, unduh (maks 5 per server) |
+| **Otomasi** | Jadwal cron (UTC) untuk perintah, power, dan backup |
+| **Lainnya** | Startup, port, versi image, database PostgreSQL, log aktivitas |
 
-`POST /api/servers` dengan `{"name": "...", "framework": "node" | "python" | "rust" | "go"}`
-membuat server baru dari preset (image Docker, perintah start, dan program contoh),
-menyimpannya ke `servers.json`, dan langsung menampilkannya di panel. Hanya di mode Docker.
-Server baru memakai jaringan `host` (ubah lewat `NEW_SERVER_NETWORK`) dan tanpa batas CPU/RAM
-(kernel tertentu, seperti di HP, tidak mendukung batas itu).
+## 🚀 Mulai cepat
+
+**Syarat:** Ubuntu atau Debian dengan systemd (termasuk Droidspaces di HP) dan akses root.
+
+```bash
+git clone https://github.com/USERNAME/example-api.git
+cd example-api
+chmod +x install.sh
+sudo ./install.sh --email kamu@contoh.com \
+  --panel-url https://panel.contoh.com \
+  --host contoh.com
+```
+
+Installer memasang Docker dan Rust, membuat `.env`, membangun API, dan menyalakan layanan.
+
+> [!IMPORTANT]
+> Password admin dibuat acak dan ditampilkan **sekali** di akhir instalasi. Simpan baik-baik.
+
+> [!TIP]
+> Build di HP bisa memakan 10–40 menit. Pakai `--api-bin-url URL` jika sudah punya binary jadi.
+
+Cek hasilnya:
+
+```bash
+curl http://127.0.0.1:8080/api/health
+```
+
+Lanjutkan dengan memasang [Example Panel](https://github.com/USERNAME/example-panel).
+
+## 🧰 Perintah installer
+
+| Perintah | Fungsi |
+|---|---|
+| `./install.sh` | Pasang semuanya (aman diulang) |
+| `./install.sh status` | Status layanan dan cek kesehatan |
+| `./install.sh check` | Cek update di GitHub |
+| `./install.sh update` | Tarik kode, bangun ulang, restart |
+| `./install.sh uninstall` | Hapus layanan, data tetap aman |
+| `./install.sh uninstall --purge --yes` | ⚠️ Hapus juga `.env`, database, data server, backup |
+
+<details>
+<summary><b>Semua opsi</b></summary>
+
+| Opsi | Fungsi |
+|---|---|
+| `--email EMAIL` | Email admin |
+| `--panel-url URL` | Alamat panel yang boleh mengakses API |
+| `--host DOMAIN` | Domain pada alamat server |
+| `--tunnel-token TOKEN` | Pasang Cloudflare Tunnel |
+| `--api-bin-url URL` | Unduh binary jadi |
+| `--server-network MODE` | `host` (bawaan) atau `bridge` |
+| `--no-limits` | Matikan batas CPU/RAM |
+| `--skip-docker` | Mode simulasi |
+| `--skip-services` | Tanpa layanan systemd |
+
+</details>
+
+## ⚙️ Konfigurasi
+
+Diatur di `.env` (contoh: `.env.example`).
+
+| Variabel | Keterangan |
+|---|---|
+| `BIND` | Alamat API, contoh `127.0.0.1:8080` |
+| `FRONTEND_ORIGIN` | Harus sama dengan alamat panel di browser |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Akun login |
+| `SECURE_COOKIE` | Isi jika memakai HTTPS |
+| `RUNTIME` | `docker`, atau kosong untuk simulasi |
+| `DATA_DIR`, `BACKUP_DIR`, `DB_PATH` | Lokasi penyimpanan |
+| `DB_ADMIN_URL` | Admin PostgreSQL (opsional) |
+| `NEW_SERVER_NETWORK` | Jaringan server baru |
+
+## 💻 Development
+
+```bash
+cp .env.example .env
+set -a; . ./.env; set +a
+cargo run                      # mode simulasi
+
+cp servers.example.json servers.json
+RUNTIME=docker cargo run       # mode Docker
+```
+
+## 🔒 Keamanan
+
+> [!WARNING]
+> Akses socket Docker setara **root**. Jangan buka port 8080 ke publik.
+
+Keterbatasan saat ini, pertimbangkan sebelum dipakai produksi:
+
+- Sesi disimpan di memori dan hilang saat restart. Belum ada kedaluwarsa sesi atau batas percobaan login.
+- Izin per user tersimpan tetapi **belum ditegakkan**.
+- Pemeriksaan symlink belum kebal race condition.
+- Koneksi admin PostgreSQL tanpa TLS. Gunakan localhost atau jaringan privat.
+- Statistik disk belum dihitung.
