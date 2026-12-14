@@ -102,6 +102,9 @@ async fn main() {
         .route("/servers/:id/files/content", get(files::read).put(files::write).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
         .route("/servers/:id/files/mkdir", post(files::mkdir))
         .route("/servers/:id/files/delete", post(files::delete))
+        .route("/servers/:id/files/op", post(files::op))
+        .route("/servers/:id/files/pull", post(files::pull))
+        .route("/servers/:id/files/download", get(files::download))
         .route_layer(middleware::from_fn_with_state(st.clone(), manage::audit))
         .route_layer(middleware::from_fn_with_state(st.clone(), auth::require_auth));
     let cors = CorsLayer::new()

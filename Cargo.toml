@@ -19,6 +19,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 croner = "2"
 tokio-postgres = "0.7"
 tar = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 tokio-util = { version = "0.7", features = ["io"] }
 
 [profile.release]
